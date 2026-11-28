@@ -80,15 +80,20 @@ function findClosingLineIndex(
   fromIndex: number,
   quote: string
 ): number {
-  // Backslash-prefixed quote candidates, in file order (rounds 25-27).
+  // Fallback candidates: escape-pair quotes can close via backtracking ONLY
+  // when no valid plain closing quote exists (rounds 25-27).
   const fallbackCandidates: Array<{ line: number; pos: number; text: string }> = [];
   for (let i = fromIndex + 1; i < lines.length; i++) {
     const trimmed = lines[i].trim();
     for (let j = 0; j < trimmed.length; j++) {
       if (trimmed[j] === quote) {
         if (trimmed[j - 1] !== '\\') {
-          // Plain quote: the greedy match closes here without backtracking.
-          return i;
+          // Plain quote: the quoted alternative MUST close here (content
+          // cannot contain a plain quote). If its suffix does not match the
+          // closing grammar, the alternative fails entirely and dotenv
+          // falls back to the single-line unquoted value (round 28) —
+          // no later quote can close the span.
+          return /^\s*(?:#.*)?$/.test(trimmed.slice(j + 1)) ? i : -1;
         }
         fallbackCandidates.push({ line: i, pos: j, text: trimmed });
       }
