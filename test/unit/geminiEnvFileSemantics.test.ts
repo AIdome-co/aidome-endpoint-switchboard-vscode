@@ -34,8 +34,12 @@ describe('parseDotEnv export-prefix semantics', () => {
     expect(parseDotEnv('GEMINI_API_KEY=ok\nexport broken-line\n')).toEqual({ GEMINI_API_KEY: 'ok' });
   });
 
-  it('throws on an export statement without a variable name', () => {
-    expect(() => parseDotEnv('export =oops\n')).toThrow('empty variable name');
+  it('treats `export` as an ordinary dotenv key like dotenv.parse does (round 29)', () => {
+    // Ground truth (npm-packed dotenv v16.4.5): parse('export =oops') ->
+    // {export: 'oops'} — the key IS `export`; no fail-closed abort on a file
+    // Gemini itself loads successfully. A bare `export` line is skipped.
+    expect(parseDotEnv('export =oops\nGEMINI_API_KEY=ok\n')).toEqual({ export: 'oops', GEMINI_API_KEY: 'ok' });
+    expect(parseDotEnv('export\nGEMINI_API_KEY=ok\n')).toEqual({ GEMINI_API_KEY: 'ok' });
   });
 });
 
