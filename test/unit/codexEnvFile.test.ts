@@ -187,6 +187,17 @@ describe('buildDotEnvContent', () => {
     expect(parsed.GEMINI_API_KEY).toBe('real');
   });
 
+  it('rejects a plain closing quote with trailing junk — no later quote can close (round 28)', () => {
+    // `last"junk` cannot close the quoted alternative (junk after the quote),
+    // and the regex cannot pass a plain quote, so the value is a single-line
+    // unquoted fallback and the stale key after it stays reconcilable.
+    const existing = 'NOTE="first\nGEMINI_API_KEY=stale\nlast"junk\nKEEP=yes\n';
+    const out = buildDotEnvContent(existing, {}, { removeKeys: ['GEMINI_API_KEY'] });
+    const parsed = parseDotEnv(out);
+    expect(parsed.GEMINI_API_KEY).toBeUndefined();
+    expect(parsed.KEEP).toBe('yes');
+  });
+
   it('treats an UNMATCHED opening quote as a single-line value, not a file-consuming span (round 20)', () => {
     // dotenv treats an unmatched quote as an unquoted single-line value, so
     // the following stale managed key must still be reconcilable.
