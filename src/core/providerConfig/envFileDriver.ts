@@ -65,82 +65,75 @@ function findAssignment(line: string): { key: string; separator: number } | null
   return { key: match[1], separator };
 }
 
-/** Finds where a quoted VALUE closes on its own line (dotenv v16.4.5 regex
- * semantics, verified against the npm-packed parser in rounds 29): scanning
- * forward from `startPos`, the first PLAIN quote closes iff its suffix
- * matches the closing grammar (`\s*(?:#.*)?$`) — the regex cannot pass a
- * plain quote, so an invalid suffix there fails the quoted alternative
- * entirely (round 28). If no plain quote exists, the greedy escape-pair
- * match backtracks to the LAST backslash-prefixed quote whose suffix is
- * valid (rounds 25-27, 29). Returns the closing quote's index, or -1. */
-function findClosingQuotePosInValue(
-  value: string,
-  quote: string,
-  startPos = 0
-): number {
-  let lastEscaped = -1;
-  for (let j = startPos; j < value.length; j++) {
-    if (value[j] !== quote) {
+/** Finds where a quoted value's STREAM terminates, per dotenv v16.4.5's
+ * regex semantics (verified against the npm-packed parser, rounds 28-30).
+ * The stream is the opening quote at position 0 followed by the value's
+ * continuation content (subsequent lines joined with '\n'). dotenv's greedy
+ * quoted alternative `(?:\\.|[^"])*"`:
+ * 1. CANNOT pass a plain quote (content excludes quotes) — so the FIRST
+ *    plain quote is the terminator iff its remainder-on-line matches the
+ *    closing grammar `\s*(?:#.*)?$`; an invalid suffix there fails the
+ *    quoted alternative entirely (round 28: `last"junk` -> unquoted
+ *    fallback `"first`).
+ * 2. With NO plain quote anywhere, the greedy escape-pair match backtracks
+ *    from the END: the LAST backslash-prefixed quote with a valid suffix
+ *    terminates — INCLUDING one on the opening line (round 29 ground
+ *    truth: `NOTE="foo\" # comment` with nothing later closes there).
+ * Returns the terminator's stream index (inclusive), or -1 when the value
+ * never terminates as a quoted value (unquoted fallback applies). */
+function findClosingPosInStream(stream: string, quote: string): number {
+  const escapedCandidates: number[] = [];
+  for (let j = 1; j < stream.length; j++) {
+    if (stream[j] !== quote) {
       continue;
     }
-    if (value[j - 1] !== '\\') {
-      return /^\s*(?:#.*)?$/.test(value.slice(j + 1)) ? j : -1;
+    if (stream[j - 1] !== '\\') {
+      const lineEnd = stream.indexOf('\n', j);
+      const rest = stream.slice(j + 1, lineEnd === -1 ? undefined : lineEnd);
+      return /^\s*(?:#.*)?$/.test(rest) ? j : -1;
     }
-    lastEscaped = j;
+    escapedCandidates.push(j);
   }
-  if (lastEscaped === -1) {
-    return -1;
-  }
-  return /^\s*(?:#.*)?$/.test(value.slice(lastEscaped + 1)) ? lastEscaped : -1;
-}
-
-/** Finds the line index that CLOSES a multiline quoted value opened before
- * `fromIndex` (Codex PR 159 rounds 21-25). A line closes the span when it
- * contains a quote NOT immediately preceded by a backslash (dotenv v16.4.5
- * regex `(?:\\"|[^"])*"` consumes a quote after a backslash as an escape
- * pair from the backslash position). If NO later plain quote exists, the
- * regex backtracks: the LAST backslash-prefixed quote becomes the
- * terminator — but ONLY when the remainder of its line matches dotenv's
- * closing suffix grammar (`\s*(?:#.*)?$`); trailing other text prevents the
- * quoted alternative from matching at all (round 25), leaving the value
- * unmatched. Returns -1 when the value never terminates. */
-function findClosingLineIndex(
-  lines: readonly string[],
-  fromIndex: number,
-  quote: string
-): number {
-  // Fallback candidates: escape-pair quotes can close via backtracking ONLY
-  // when no valid plain closing quote exists (rounds 25-27).
-  const fallbackCandidates: Array<{ line: number; pos: number; text: string }> = [];
-  for (let i = fromIndex + 1; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    for (let j = 0; j < trimmed.length; j++) {
-      if (trimmed[j] === quote) {
-        if (trimmed[j - 1] !== '\\') {
-          // Plain quote: the quoted alternative MUST close here (content
-          // cannot contain a plain quote). If its suffix does not match the
-          // closing grammar, the alternative fails entirely and dotenv
-          // falls back to the single-line unquoted value (round 28) —
-          // no later quote can close the span.
-          return /^\s*(?:#.*)?$/.test(trimmed.slice(j + 1)) ? i : -1;
-        }
-        fallbackCandidates.push({ line: i, pos: j, text: trimmed });
-      }
-    }
-  }
-  if (fallbackCandidates.length === 0) {
+  if (escapedCandidates.length === 0) {
     return -1;
   }
   // Backtracking un-pairs escape-pair matches from the END backward, so scan
   // candidates from the last to the first and accept the first whose own
-  // suffix matches the closing grammar `\s*(?:#.*)?$` (rounds 25-27).
-  for (let k = fallbackCandidates.length - 1; k >= 0; k--) {
-    const c = fallbackCandidates[k];
-    if (/^\s*(?:#.*)?$/.test(c.text.slice(c.pos + 1))) {
-      return c.line;
+  // remainder-on-line matches the closing grammar (rounds 25-27).
+  for (let k = escapedCandidates.length - 1; k >= 0; k--) {
+    const j = escapedCandidates[k];
+    const lineEnd = stream.indexOf('\n', j);
+    const rest = stream.slice(j + 1, lineEnd === -1 ? undefined : lineEnd);
+    if (/^\s*(?:#.*)?$/.test(rest)) {
+      return j;
     }
   }
   return -1;
+}
+
+/** Resolves a quoted assignment value to its dotenv capture: joins the
+ * opening-line value with all following raw lines into one stream, finds
+ * the terminator, and returns the CAPTURED text (opener..terminator
+ * inclusive) plus the line index the capture ends on. When the value never
+ * terminates as quoted, dotenv's unquoted fallback `[^#\r\n]+` captures the
+ * opening line up to the first `#` (rounds 20/28). Callers apply dotenv's
+ * blanket quote strip to the capture. */
+function resolveQuotedCapture(
+  lines: readonly string[],
+  openLine: number,
+  openingValue: string,
+  quote: string
+): { capture: string; endLine: number } {
+  const stream = [openingValue, ...lines.slice(openLine + 1)].join('\n');
+  const closePos = findClosingPosInStream(stream, quote);
+  if (closePos >= 0) {
+    const capture = stream.slice(0, closePos + 1);
+    const endLine = openLine + (capture.match(/\n/g) || []).length;
+    return { capture, endLine };
+  }
+  const hashPos = openingValue.indexOf('#');
+  const capture = hashPos === -1 ? openingValue : openingValue.slice(0, hashPos);
+  return { capture, endLine: openLine };
 }
 
 /** Parses a .env file into key/value records. */
@@ -180,35 +173,17 @@ export function parseDotEnv(
     // round 19; dotenv v16.4.5 lib/main.js).
     const quote = value.length > 0 && DOTENV_QUOTES.includes(value[0]) ? value[0] : undefined;
     if (quote !== undefined) {
-      // dotenv v16.4.5 evaluation order (rounds 28-29, verified against the
-      // npm-packed parser): greedy match FIRST extends across continuation
-      // lines; only when NO continuation close exists does the escape-pair
-      // match backtrack to an opening-line backslash-prefixed quote; only
+      // dotenv v16.4.5 semantics (rounds 28-30, verified against the
+      // npm-packed parser): the terminator is POSITIONAL over the whole
+      // value stream — the FIRST plain quote closes (the regex cannot pass
+      // one), whether on the opening line or a continuation; only with NO
+      // plain quote anywhere does the escape-pair match backtrack to the
+      // LAST backslash-prefixed quote (possibly on the opening line); only
       // when that fails too does the unquoted `[^#\r\n]+` fallback capture
-      // the rest of the opening line. A plain quote with an invalid suffix
-      // fails the quoted alternative entirely (round 28 — the regex cannot
-      // pass a plain quote).
-      const closing = findClosingLineIndex(lines, index, quote);
-      if (closing > index) {
-        // MULTILINE quoted value: consume continuation lines until the
-        // closing quote (dotenv's multiline mode), joining with newlines.
-        const builder: string[] = [value];
-        for (let k = index + 1; k <= closing; k++) {
-          builder.push(lines[k]);
-        }
-        value = builder.join('\n').trim();
-        index = closing;
-      } else {
-        // Backtracking fallback on the OPENING line (round 29, ground truth
-        // T2): the last backslash-prefixed quote with a valid closing
-        // suffix terminates the value ON the opening line.
-        const closePos = findClosingQuotePosInValue(value, quote, 1);
-        if (closePos > 0) {
-          value = value.slice(0, closePos + 1);
-        }
-        // else: unmatched opening quote / invalid plain-quote suffix —
-        // dotenv's unquoted fallback keeps the raw text (rounds 20/28).
-      }
+      // the opening line up to `#`.
+      const resolved = resolveQuotedCapture(lines, index, value, quote);
+      value = resolved.capture;
+      index = resolved.endLine;
       // dotenv's blanket strip (v16.4.5 lib/main.js): ANY captured value
       // that starts and ends with the same quote char loses both — even
       // when the unquoted fallback captured quote-containing text.
@@ -293,20 +268,18 @@ export function buildDotEnvContent(
       const value = assignment ? line.slice(assignment.separator + 1).trim() : '';
       // All three dotenv quote forms open multiline spans (round 19).
       const openQuote = value.length > 0 && DOTENV_QUOTES.includes(value[0]) ? value[0] : undefined;
-      // The opening quote itself must not count as a terminator (round 21).
-      if (
-        openQuote !== undefined &&
-        findClosingQuotePosInValue(value, openQuote, 1) <= 0 &&
-        findClosingLineIndex(rawLines, i, openQuote) > i
-      ) {
-        // MULTILINE open: close at the first line with a plain quote; when
-        // none exists, the regex backtracks to the LAST backslash-prefixed
-        // quote (rounds 21-27). An UNMATCHED opening quote, or one that
-        // closes ON the opening line (round 29, incl. escape-pair
-        // backtracking), forms NO span: dotenv treats it as single-line.
-        spanEnd.set(i, findClosingLineIndex(rawLines, i, openQuote));
-        i = findClosingLineIndex(rawLines, i, openQuote) + 1;
-        continue;
+      if (openQuote !== undefined) {
+        // POSITIONAL terminator over the whole value stream (rounds 28-30,
+        // shared with parseDotEnv so they cannot drift). Only a capture that
+        // ENDS on a LATER line is a multiline span; an opening-line close
+        // (plain or escape-pair backtracking) is a single-line value and
+        // leaves every following line reconcilable.
+        const resolved = resolveQuotedCapture(rawLines, i, value, openQuote);
+        if (resolved.endLine > i) {
+          spanEnd.set(i, resolved.endLine);
+          i = resolved.endLine + 1;
+          continue;
+        }
       }
       i++;
     }
