@@ -30,7 +30,9 @@ describe('parseDotEnv', () => {
     // no-separator line cannot fail profile application.
     expect(parseDotEnv('OPENAI_API_KEY=ok\nbroken-line-without-equals\n')).toEqual({ OPENAI_API_KEY: 'ok' });
     expect(parseDotEnv('=no-key\n')).toEqual({});
-    expect(() => parseDotEnv('export =value\n')).toThrow('empty variable name');
+    // `export` is an ordinary dotenv KEY (round 29 ground truth:
+    // dotenv.parse('export =value') -> {export: 'value'}).
+    expect(parseDotEnv('export =value\n')).toEqual({ export: 'value' });
     // Colon separator and multiline quoted values are valid dotenv syntax.
     expect(parseDotEnv('KEY: value\nOTHER="multi\nline"\n')).toEqual({ KEY: 'value', OTHER: 'multi\nline' });
   });
@@ -187,6 +189,29 @@ describe('buildDotEnvContent', () => {
     expect(parsed.GEMINI_API_KEY).toBe('real');
   });
 
+  it('closes on the OPENING line via escape-pair backtracking when no later quote exists (round 29)', () => {
+    // Ground truth (real dotenv v16.4.5 parse): with no plain quote after
+    // the opener, the greedy match backtracks to the opening line's escaped
+    // quote — NOTE closes there as a single-line value and GEMINI_API_KEY
+    // stays top-level (reconcilable on a credential-less switch).
+    const existing = 'NOTE="foo\\\\" # comment\nGEMINI_API_KEY=stale\nKEEP=yes\n';
+    const out = buildDotEnvContent(existing, {}, { removeKeys: ['GEMINI_API_KEY'] });
+    const parsed = parseDotEnv(out);
+    expect(parsed.NOTE).toBe('foo' + String.fromCharCode(92, 92));
+    expect(parsed.GEMINI_API_KEY).toBeUndefined();
+    expect(parsed.KEEP).toBe('yes');
+  });
+
+  it('treats `export` as an ordinary dotenv key (round 29)', () => {
+    // Ground truth: dotenv.parse('export=value') -> {export: 'value'} — no
+    // fail-closed abort on a file Gemini itself loads successfully.
+    const existing = 'export=value\n';
+    const parsed = parseDotEnv(existing);
+    expect(parsed.export).toBe('value');
+    const out = buildDotEnvContent(existing, { export: 'value2' });
+    expect(parseDotEnv(out).export).toBe('value2');
+  });
+
   it('rejects a plain closing quote with trailing junk — no later quote can close (round 28)', () => {
     // `last"junk` cannot close the quoted alternative (junk after the quote),
     // and the regex cannot pass a plain quote, so the value is a single-line
@@ -265,16 +290,20 @@ describe('patchCodexEnvFile (backup-before-modify, atomic write)', () => {
     expect(written).toBe('OPENAI_API_KEY=new-secret\n');
   });
 
-  it('does not write when the existing file has an empty variable name (undecodable)', async () => {
-    // Lines without a separator are valid-to-skip (dotenv semantics), but an
-    // assignment with an EMPTY key cannot be classified — fail before any
-    // mutation.
+  it('parses `export =value` as key `export` like dotenv.parse does (round 29)', async () => {
+    // Ground truth (npm-packed dotenv v16.4.5): the key IS `export` — a file
+    // Gemini itself loads successfully must not abort application.
     vi.spyOn(fsSafe, 'readFileSafe').mockResolvedValue('export =value\n');
+    // A REAL temp file: the driver chmods the backup 0600 with a real call.
+    const backupTarget = nodePath.join(os.tmpdir(), `codex-env-backup-${Date.now()}-r29`);
+    await fs.promises.writeFile(backupTarget, 'stale');
+    vi.spyOn(fsSafe, 'createBackup').mockResolvedValue(backupTarget);
 
-    await expect(patchCodexEnvFile('/tmp/codex/.env', { OPENAI_API_KEY: 'x' }))
-      .rejects.toThrow('empty variable name');
-    expect(fsSafe.createBackup).not.toHaveBeenCalled();
-    expect(fsSafe.writeFileAtomic).not.toHaveBeenCalled();
+    await patchCodexEnvFile('/tmp/codex/.env', { OPENAI_API_KEY: 'x' });
+    const written = (fsSafe.writeFileAtomic as any).mock.calls[0][1];
+    // The unrelated `export` line is preserved byte-identically.
+    expect(written).toContain('export =value');
+    expect(written).toContain('OPENAI_API_KEY=x');
   });
 
   it('throws when the backup cannot be created', async () => {
