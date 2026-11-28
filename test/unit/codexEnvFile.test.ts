@@ -171,7 +171,9 @@ describe('buildDotEnvContent', () => {
     // quote is stripped, dotenv-style) and the managed credential is written
     // separately — structural assertions avoid escape drift.
     expect(parsed.NOTE).toContain('GEMINI_API_KEY=inside');
-    expect(parsed.NOTE).toContain('# c');
+    // dotenv's captured value ENDS at the terminator quote — the trailing
+    // comment (`# c \"junk`) is not part of the value (ground truth probe).
+    expect(parsed.NOTE).not.toContain('# c');
     expect(parsed.GEMINI_API_KEY).toBe('real');
   });
 
