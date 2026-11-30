@@ -16,7 +16,7 @@ import { VerificationResult } from '../AssistantAdapter';
 import { BaseExtensionAdapter } from '../BaseExtensionAdapter';
 import { detectCli } from '../../core/detection/detectCLIs';
 import { getCodexConfigPath, getCodexModelsCatalogPath } from './codexConfigPatcher';
-import { buildCodexModelCatalog } from './modelCatalog';
+import { buildCodexModelCatalog, buildGatewayModelEntries } from './modelCatalog';
 import { readFileSafe } from '../../util/fsSafe';
 import { normalizeOpenAiBaseUrl } from '../../core/providerConfig/endpointUrl';
 import { parse as parseToml } from 'smol-toml';
@@ -55,20 +55,24 @@ export class CodexAdapter extends BaseExtensionAdapter {
   async buildPlan(profile: EndpointProfile): Promise<Plan> {
     const configPath = getCodexConfigPath();
     const { models, discoveryFailed } = await this.discoverModels(profile);
-    // Build the catalog FIRST and decide everything from its filtered
-    // entries: the catalog replaces Codex's bundled catalog entirely, so an
-    // all-`gpt-*` discovery (every entry filtered out) must produce NO catalog
-    // file and NO binding — an empty `{"models":[]}` file fails Codex startup.
-    // The configured model is likewise the first filtered entry's slug.
+    // Build the catalog FIRST and decide everything from its GATEWAY
+    // entries: the written catalog MERGES Codex's bundled built-ins after
+    // the gateway models (user decision: the picker keeps both sets), but
+    // binding and the selected model must derive only from gateway models —
+    // a zero-gateway discovery must produce NO catalog file and NO binding
+    // (bundled slugs are not served by the gateway; an empty `{"models":[]}`
+    // file would fail Codex startup, so the natural fallback is no binding).
+    // The configured model is likewise the first gateway entry's slug.
+    const gatewayEntries = buildGatewayModelEntries(models);
     const catalogEntries = buildCodexModelCatalog(models).models;
-    const model = catalogEntries[0]?.slug;
+    const model = gatewayEntries[0]?.slug;
     // The Codex model catalog is generated automatically as part of the same
     // plan whenever usable gateway models were discovered. Codex loads a
     // top-level `model_catalog_json` file ONLY at startup and it REPLACES the
     // bundled catalog, so it is written only from real gateway models and the
     // config key is removed (via the descriptor binding) when there is
     // nothing to point at.
-    const catalogPath = catalogEntries.length > 0 ? getCodexModelsCatalogPath() : undefined;
+    const catalogPath = gatewayEntries.length > 0 ? getCodexModelsCatalogPath() : undefined;
     if (!DESCRIPTOR) {
       throw new Error('OpenAI Codex provider descriptor is missing');
     }

@@ -13,6 +13,7 @@ import * as path from 'path';
 import { CodexAdapter } from '../../src/adapters/codex/adapter';
 import { getCodexModelsCatalogPath, getCodexConfigPath } from '../../src/adapters/codex/codexConfigPatcher';
 import { buildCodexModelCatalog } from '../../src/adapters/codex/modelCatalog';
+import { BUNDLED_CODEX_MODELS } from '../../src/adapters/codex/bundledModelCatalog';
 import { renderConfigFileContent } from '../../src/core/providerConfig/drivers';
 import * as fsSafe from '../../src/util/fsSafe';
 import { parse as parseToml } from 'smol-toml';
@@ -65,7 +66,9 @@ describe('buildCodexModelCatalog', () => {
 
     const { models: entries } = buildCodexModelCatalog(models);
 
-    expect(entries).toHaveLength(1);
+    // Gateway entry first; Codex's bundled built-ins follow (merged picker).
+    expect(entries[0].slug).toBe('gateway-large');
+    expect(entries.some(entry => entry.slug === 'gpt-6.2-sol')).toBe(true);
     expect(entries[0]).toMatchObject({
       slug: 'gateway-large',
       display_name: 'Gateway Large',
@@ -96,7 +99,13 @@ describe('buildCodexModelCatalog', () => {
 
     // gpt-* ids the gateway explicitly advertises are kept — only unusable
     // and duplicate slugs are dropped.
-    expect(entries.map(entry => entry.slug)).toEqual(['gpt-5.6-sol', 'gateway-a']);
+    // Gateway entries first (gpt-5.6-sol dedupes the bundled copy), then
+    // the bundled built-ins except the gateway-served slug.
+    expect(entries.map(entry => entry.slug)).toEqual(
+      ['gpt-5.6-sol', 'gateway-a'].concat(
+        BUNDLED_CODEX_MODELS.map(m => m.slug).filter(slug => slug !== 'gpt-5.6-sol')
+      )
+    );
     expect(new Set(entries.map(entry => entry.slug)).size).toBe(entries.length);
   });
 
@@ -187,7 +196,9 @@ describe('CodexAdapter model catalog plan behavior', () => {
     expect(catalogStep?.data.driver).toBe('json-object');
 
     const entries = catalogStep?.data.patches[0].value;
-    expect(entries.map((entry: { slug: string }) => entry.slug)).toEqual(['gateway-large', 'gateway-small']);
+    expect(entries.map((entry: { slug: string }) => entry.slug)).toEqual(
+      ['gateway-large', 'gateway-small'].concat(BUNDLED_CODEX_MODELS.map(m => m.slug))
+    );
     expect(entries.every((entry: { visibility: string }) => entry.visibility === 'list')).toBe(true);
 
     const configStep = plan.steps.find(step => step.action === 'edit-config-file' && step.data?.driver === 'toml-table');
@@ -327,7 +338,9 @@ describe('CodexAdapter model catalog plan behavior', () => {
     const firstConfig = await fs.readFile(configPath, 'utf8');
 
     const parsedCatalog = JSON.parse(firstCatalog) as { models: Array<Record<string, unknown>> };
-    expect(parsedCatalog.models.map(entry => entry.slug)).toEqual(['gateway-large']);
+    expect(parsedCatalog.models.map(entry => entry.slug)).toEqual(
+      ['gateway-large'].concat(BUNDLED_CODEX_MODELS.map(m => m.slug))
+    );
     // Parse the TOML instead of substring matching: backslashes in the path
     // are escaped differently on Windows.
     const parsedConfig = parseToml(firstConfig) as { model_catalog_json?: string };
