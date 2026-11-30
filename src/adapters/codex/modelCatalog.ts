@@ -18,6 +18,7 @@
  */
 
 import type { DiscoveredModel } from '../../core/providerConfig/modelDiscovery';
+import { BUNDLED_CODEX_MODELS } from './bundledModelCatalog';
 import { CODEX_INSTRUCTIONS_TEMPLATE } from './codexInstructionsTemplate';
 
 /** Safe fallback window, matching the upstream unknown-slug fallback. */
@@ -49,13 +50,34 @@ export interface CodexModelCatalogEntry {
 
 /**
  * Builds the `{"models": [...]}` catalog document from discovered gateway
- * Deterministic: same input models → byte-identical output. Slugs are
- * unique and non-empty (upstream rejects duplicates/empties). Every model the
- * gateway advertises is honored, including gpt-* ids.
+ * models, MERGED with Codex's bundled built-in models (user decision
+ * 2026-11-30: the picker keeps both sets). Gateway entries come FIRST
+ * (priority order = working order); bundled `gpt-*` entries follow, deduped
+ * against gateway-served slugs (the gateway entry wins — it is the one that
+ * actually works) and marked in their description as not served by the
+ * gateway. Deterministic: same input models → byte-identical output. Slugs
+ * are unique and non-empty (upstream rejects duplicates/empties).
  */
 export function buildCodexModelCatalog(models: DiscoveredModel[]): {
   models: CodexModelCatalogEntry[];
 } {
+  const gateway = buildGatewayModelEntries(models);
+  const seen = new Set(gateway.map(entry => entry.slug));
+  const merged = gateway.concat(buildBundledModelEntries(seen));
+  // Renumber priorities across the MERGED list: each builder numbers its own
+  // entries from 1, so the concat alone would duplicate priorities.
+  return {
+    models: merged.map((entry, index) => ({ ...entry, priority: index + 1 }))
+  };
+}
+
+/** Builds ONLY the gateway-driven entries (no bundled merge). The adapter
+ * uses this for binding/selected-model decisions so a catalog with zero
+ * gateway models never binds and never selects a bundled slug that the
+ * gateway cannot serve. */
+export function buildGatewayModelEntries(
+  models: DiscoveredModel[]
+): CodexModelCatalogEntry[] {
   const entries: CodexModelCatalogEntry[] = [];
   const seenSlugs = new Set<string>();
 
@@ -104,5 +126,44 @@ export function buildCodexModelCatalog(models: DiscoveredModel[]): {
     });
   }
 
-  return { models: entries };
+  return entries;
+}
+
+/** Builds the bundled built-in entries that follow the gateway models
+ * (user decision: the picker keeps both sets). A slug already seen (the
+ * gateway serves it) is skipped — the gateway entry wins because it is the
+ * one that actually works. Priorities continue after the gateway entries
+ * (pass `seen` populated with the gateway slugs). */
+function buildBundledModelEntries(seenSlugs: Set<string>): CodexModelCatalogEntry[] {
+  const entries: CodexModelCatalogEntry[] = [];
+  for (const bundled of BUNDLED_CODEX_MODELS) {
+    if (seenSlugs.has(bundled.slug)) {
+      continue;
+    }
+    seenSlugs.add(bundled.slug);
+    entries.push({
+      slug: bundled.slug,
+      display_name: bundled.displayName,
+      description: bundled.description +
+        ' (Bundled Codex model — NOT served by the AIdome gateway; selecting it will fail.)',
+      supported_reasoning_levels: [],
+      shell_type: 'unified_exec',
+      visibility: 'list',
+      supported_in_api: true,
+      priority: entries.length + 1,
+      availability_nux: null,
+      upgrade: null,
+      support_verbosity: false,
+      default_verbosity: null,
+      apply_patch_tool_type: null,
+      truncation_policy: { mode: 'bytes', limit: 10_000 },
+      supports_parallel_tool_calls: false,
+      context_window: bundled.contextWindow,
+      max_context_window: bundled.contextWindow,
+      experimental_supported_tools: [],
+      input_modalities: ['text', 'image'],
+      model_messages: { instructions_template: CODEX_INSTRUCTIONS_TEMPLATE }
+    });
+  }
+  return entries;
 }
