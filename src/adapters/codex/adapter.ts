@@ -251,6 +251,13 @@ export class CodexAdapter extends BaseExtensionAdapter {
     // emit removeModelCatalogJson and unbind a working catalog on a transient
     // network error. The caller keeps the existing catalog binding instead.
     const result = await tryDiscoverOpenAiModels(profile.baseUrl, token);
+    if (!result.ok) {
+      // Observability: silent discovery failures made catalog plans
+      // undiagnosable — log the reason (no token material included).
+      this.logger.warning(
+        `[CodexAdapter] Model discovery failed for profile "${profile.name}": ${result.error ?? 'unknown reason'}`
+      );
+    }
     return { models: result.models, discoveryFailed: !result.ok };
   }
 

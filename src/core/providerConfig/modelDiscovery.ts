@@ -16,6 +16,8 @@ export interface OpenAiModelDiscoveryResult {
   /** False when the request failed (timeout, network, malformed response). */
   ok: boolean;
   models: DiscoveredModel[];
+  /** Why the request failed, for diagnostics only — never includes the token. */
+  error?: string;
 }
 
 /**
@@ -43,7 +45,7 @@ export async function tryDiscoverOpenAiModels(
 
     if (!Array.isArray(response.body?.data)) {
       // A malformed response is a failed discovery, not an empty catalog.
-      return { ok: false, models: [] };
+      return { ok: false, models: [], error: 'malformed response: body.data is not an array' };
     }
 
     const models = response.body.data
@@ -54,15 +56,18 @@ export async function tryDiscoverOpenAiModels(
     // confirmed empty catalog: collapsing it to [] would unbind a working
     // model_catalog_json that the previous apply left in place.
     if (response.body.data.length > 0 && models.length === 0) {
-      return { ok: false, models: [] };
+      return { ok: false, models: [], error: 'response entries are all malformed (no usable model ids)' };
     }
 
     return {
       ok: true,
       models
     };
-  } catch {
-    return { ok: false, models: [] };
+  } catch (error) {
+    // Observability: a swallowed error here previously made discovery
+    // failures undiagnosable (round: merged Codex catalog debugging).
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    return { ok: false, models: [], error: reason };
   }
 }
 
