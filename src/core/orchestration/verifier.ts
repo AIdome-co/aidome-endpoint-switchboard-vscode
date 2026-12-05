@@ -245,7 +245,11 @@ export class Verifier {
     steps.push(tlsStep);
     
     // Step 3: Endpoint Reachability
-    const reachabilityStep = await this.stepEndpointReachability(profile.baseUrl, authHeaders);
+    const reachabilityStep = await this.stepEndpointReachability(
+      profile.baseUrl,
+      profile.dialect,
+      authHeaders
+    );
     steps.push(reachabilityStep);
     
     // If first 3 steps all failed, skip remaining steps
@@ -478,14 +482,24 @@ export class Verifier {
    */
   private async stepEndpointReachability(
     baseUrl: string,
+    dialect: Dialect,
     headers: Record<string, string>
   ): Promise<VerificationStep> {
     const startTime = Date.now();
     const { endpointReachabilityTimeoutMs } = getRuntimeSettings().verifier;
-    
+
+    // Probe the real API surface, not the bare base URL: an OpenAI-compatible
+    // gateway may 404 on the version root (no route) while /v1/models — the
+    // endpoint every compatible gateway must serve — answers with the actual
+    // auth/route status (same pattern as open-webui's /verify and continue's
+    // fetchModels). Only dialects without a models list fall back to the base.
+    const probeUrl = this.supportsModelsList(dialect)
+      ? joinApiPath(baseUrl, '/v1/models')
+      : baseUrl;
+
     try {
       const response = await withRetry(
-        () => httpRequest(baseUrl, {
+        () => httpRequest(probeUrl, {
           method: 'GET',
           headers,
           timeout: endpointReachabilityTimeoutMs
@@ -507,8 +521,10 @@ export class Verifier {
       return {
         name: 'endpoint-reachability',
         status: 'passed',
-        message: `Endpoint is reachable (HTTP ${response.status})`,
-        details: { status: response.status },
+        message: probeUrl === baseUrl
+          ? `Endpoint is reachable (HTTP ${response.status})`
+          : `Endpoint is reachable via /v1/models (HTTP ${response.status})`,
+        details: { status: response.status, probeUrl },
         duration: Date.now() - startTime
       };
     } catch (error) {
@@ -521,7 +537,10 @@ export class Verifier {
         } else if (error.status === 403) {
           message = '403 Forbidden. Check API key permissions.';
         } else {
-          message = `HTTP ${error.status}: ${error.statusText}`;
+          message = probeUrl === baseUrl
+            ? `HTTP ${error.status}: ${error.statusText}`
+            : `HTTP ${error.status}: ${error.statusText} on ${probeUrl}. ` +
+              'Verify the base URL ends at the version root (e.g. /v1).';
         }
       } else if (errorMsg.includes('ECONNREFUSED')) {
         message = 'Connection refused. Check if the server is running and the port is open.';
