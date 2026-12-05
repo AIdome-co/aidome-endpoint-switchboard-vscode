@@ -200,19 +200,10 @@ describe('Verifier', () => {
     profile.dialect = 'openai.responses';
     const sensitiveError = 'connect ECONNREFUSED https://token.example.com/v1?api_key=secret at /home/user/config.json';
 
-    let baseUrlCalls = 0;
+    // The header-based dialect detection GET is the only remaining bare-base
+    // caller — it must throw so the skip path is exercised.
     httpRequestMock.mockImplementation(async (url: string) => {
       if (url === 'http://localhost:3000/v1') {
-        baseUrlCalls += 1;
-        if (baseUrlCalls === 1) {
-          return {
-            status: 200,
-            statusText: 'OK',
-            headers: {},
-            body: {}
-          };
-        }
-
         throw new Error(sensitiveError);
       }
 
@@ -352,18 +343,10 @@ describe('Verifier', () => {
 
     dnsLookupMock.mockResolvedValue({ address: '1.2.3.4', family: 4 });
 
-    // Track calls to the base URL — health check succeeds, but the
-    // header-based dialect detection GET (second call) must throw.
-    let baseUrlCallCount = 0;
-
+    // The header-based dialect detection GET is the only bare-base caller;
+    // it must throw so the skip path with a generic message is exercised.
     httpRequestMock.mockImplementation(async (url: string) => {
       if (url === 'http://gateway.example.com/v1') {
-        baseUrlCallCount++;
-        if (baseUrlCallCount === 1) {
-          // Health-check probe: succeed
-          return { status: 200, statusText: 'OK', headers: {}, body: {} };
-        }
-        // Header-based dialect detection: network failure
         throw new Error('ECONNREFUSED 127.0.0.1:3000');
       }
       if (url === 'http://gateway.example.com/v1/models') {
