@@ -7,6 +7,7 @@ import { OpenCodeAdapter } from '../../src/adapters/opencode/adapter';
 import { normalizeOpenAiBaseUrl } from '../../src/core/providerConfig/endpointUrl';
 import { EndpointProfile } from '../../src/core/profiles/profileTypes';
 import * as detectCLIs from '../../src/core/detection/detectCLIs';
+import * as nodePath from 'node:path';
 import * as fsSafe from '../../src/util/fsSafe';
 import * as modelDiscovery from '../../src/core/providerConfig/modelDiscovery';
 
@@ -108,7 +109,10 @@ describe('OpenCodeAdapter', () => {
       expect(plan.steps.find(s => s.action === 'backup-file')).toBeUndefined();
 
       const editStep = plan.steps.find(s => s.action === 'edit-config-file');
-      expect(editStep?.targetPath).toBe('/home/user/.config/opencode/opencode.json');
+      // Build the expected path with the platform separator: the patcher
+      // joins OPENCODE_CONFIG_DIR with path.join, which normalizes to
+      // backslashes on Windows runners.
+      expect(editStep?.targetPath).toBe(nodePath.join('/home/user/.config/opencode', 'opencode.json'));
       expect(editStep?.reversible).toBe(true);
       expect(editStep?.data.driver).toBe('json-object');
       expect(editStep?.data.format).toBe('json');
@@ -179,7 +183,7 @@ describe('OpenCodeAdapter', () => {
       const guidedStep = plan.steps.find(s => s.action === 'show-guided-steps');
       expect(guidedStep?.data.tier).toBe('A');
       expect(guidedStep?.data.optional).toBe(true);
-      expect((guidedStep?.data.steps as string[])[0]).toContain('/home/user/.config/opencode/opencode.json');
+      expect((guidedStep?.data.steps as string[])[0]).toContain(nodePath.join('/home/user/.config/opencode', 'opencode.json'));
     });
 
     it('removes the managed apiKey and keeps guidance credential-free for an intentionally unauthenticated profile', async () => {
