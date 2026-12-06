@@ -20,6 +20,22 @@ const DESCRIPTOR = getProviderConfigDescriptor('gemini-cli');
 const SUPPORTED_BASE_URL_VARIABLES = ['GOOGLE_GEMINI_BASE_URL', 'GOOGLE_VERTEX_BASE_URL'] as const;
 
 /**
+ * Gemini CLI hands GOOGLE_GEMINI_BASE_URL to the @google/genai SDK, which
+ * appends the version segment itself ({baseUrl}/v1beta/models/... — see
+ * pub-refs gemini-cli contentGenerator.ts:349, where the env value is used
+ * verbatim as the SDK baseUrl). A profile created from an OpenAI-style
+ * gateway URL often carries an /v1 (or /v1beta) suffix; keeping it would
+ * make the CLI request {base}/v1/v1beta/... and 404. Strip known
+ * version-path suffixes (and trailing slashes) so the written env value is
+ * always an origin the SDK can join. Upstream only validates URL
+ * parseability (validateBaseUrl, contentGenerator.ts:133), so this is a
+ * Switchboard-side normalization, not an upstream behavior.
+ */
+export function normalizeGeminiBaseUrl(url: string): string {
+  return url.replace(/\/+$/, '').replace(/\/v1(alpha|beta)?$/, '');
+}
+
+/**
  * Gemini CLI reads base-URL overrides from two places the extension host's
  * process.env cannot see: it auto-loads `~/.gemini/.env` (documented
  * user-level env file — variables from it are never excluded) as a
@@ -762,7 +778,11 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
   }
 
   async buildPlan(profile: EndpointProfile): Promise<Plan> {
-    if (!validateUrl(profile.baseUrl)) {
+    // The env value the CLI reads must be an origin: the genai SDK appends
+    // /v1beta itself, so an /v1-style profile suffix is stripped here once
+    // and every written/checked value below uses the normalized form.
+    const geminiBaseUrl = normalizeGeminiBaseUrl(profile.baseUrl);
+    if (!validateUrl(geminiBaseUrl)) {
       throw new Error('Gemini CLI endpoint URL is invalid or uses an unsupported scheme');
     }
 
@@ -779,7 +799,7 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
           'Create an endpoint profile using the google.gemini.generate_content dialect.',
           'Set GOOGLE_GEMINI_BASE_URL in the environment that launches Gemini CLI.',
         ],
-        baseUrl: profile.baseUrl,
+        baseUrl: geminiBaseUrl,
         limitation: 'unsupported-gemini-cli-dialect',
         requestedDialect: profile.dialect,
         tier: DESCRIPTOR?.tier ?? 'A',
@@ -801,7 +821,7 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
     // here, so surface guided steps instead of throwing mid-plan (which
     // would leave assistants in mixed states) or guiding into a broken
     // configuration.
-    const parsedEndpoint = new URL(profile.baseUrl);
+    const parsedEndpoint = new URL(geminiBaseUrl);
     if (parsedEndpoint.protocol === 'http:'
       && !['localhost', '127.0.0.1', '[::1]'].includes(parsedEndpoint.hostname)) {
       return addStep(plan, {
@@ -813,12 +833,12 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
           message: 'Gemini CLI only accepts HTTPS base URLs (or localhost); choose an HTTPS gateway profile or front the gateway with TLS',
           steps: [
             'Gemini CLI rejects GOOGLE_GEMINI_BASE_URL / GOOGLE_VERTEX_BASE_URL values that use plain http:// on non-localhost hosts.',
-            `The selected profile endpoint is: ${profile.baseUrl}`,
+            `The selected profile endpoint is: ${geminiBaseUrl}`,
             'Either select a profile whose endpoint is HTTPS, or terminate TLS in front of the gateway (reverse proxy / load balancer) and use that HTTPS URL.',
             'localhost / 127.0.0.1 / [::1] endpoints are exempt from this upstream requirement.',
             'Re-run the wizard with an HTTPS endpoint, then set the variable as described below.'
           ],
-          baseUrl: profile.baseUrl,
+          baseUrl: geminiBaseUrl,
           envVarName: 'GOOGLE_GEMINI_BASE_URL or GOOGLE_VERTEX_BASE_URL',
           limitation: 'gemini-cli-requires-https-base-url',
           tier: DESCRIPTOR?.tier ?? 'A'
@@ -865,11 +885,11 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
             effectiveAuth.undetermined
               ? `Make the unreadable settings file (${settingsPath}) readable or remove it, and ensure no merged scope (system overrides, workspace, user, or system-defaults settings.json) pins security.auth.selectedType/enforcedType to a mode other than "gemini-api-key".`
               : `Switch the auth mode to Gemini API-key authentication (for example: gemini, then choose "Gemini API Key" in the auth dialog, or set security.auth.selectedType to "gemini-api-key" in ${settingsPath}).`,
-            `Then reapply so Switchboard writes GOOGLE_GEMINI_BASE_URL=${profile.baseUrl} and the profile credential to ${resolveGeminiEnvFilePath()}.`,
+            `Then reapply so Switchboard writes GOOGLE_GEMINI_BASE_URL=${geminiBaseUrl} and the profile credential to ${resolveGeminiEnvFilePath()}.`,
             'Restart Gemini CLI (or start a new one) after the change so it reloads its configuration.',
             'Re-run the wizard afterwards to confirm the configuration.'
           ],
-          baseUrl: profile.baseUrl,
+          baseUrl: geminiBaseUrl,
           envVarName: 'GOOGLE_GEMINI_BASE_URL',
           limitation: 'selected-auth-type-incompatible-with-gateway',
           selectedAuthType: pinnedMode,
@@ -905,11 +925,11 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
             message: `The environment that launched this session sets ${inheritedAdcSelectors.join(', ')} to "true" while no auth type is selected. Gemini CLI startup then selects compute-default-credentials (Code Assist) authentication and persists it, and those requests never read GOOGLE_GEMINI_BASE_URL — the gateway endpoint Switchboard writes would be bypassed.`,
             steps: [
               `Unset ${inheritedAdcSelectors.join(' ')} in the shell profile or launcher that starts VS Code, or pin security.auth.selectedType to "gemini-api-key" in the Gemini settings.`,
-              `Switchboard will then write the gateway endpoint (${profile.baseUrl}) to ${resolveGeminiEnvFilePath()} where Gemini actually reads it.`,
+              `Switchboard will then write the gateway endpoint (${geminiBaseUrl}) to ${resolveGeminiEnvFilePath()} where Gemini actually reads it.`,
               'Restart Gemini CLI (or start a new one) after the change so it reloads its configuration.',
               'Re-run the wizard afterwards to confirm the configuration.'
             ],
-            baseUrl: profile.baseUrl,
+            baseUrl: geminiBaseUrl,
             envVarName: 'GOOGLE_GEMINI_BASE_URL',
             limitation: 'inherited-compute-adc-selector',
             inheritedAdcSelectors,
@@ -941,11 +961,11 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
             message: `The environment that launched this session sets ${inheritedAuthSelectors.join(', ')} to "true" while no auth type is selected. Gemini's environment authentication discovery checks these selectors before GOOGLE_GEMINI_BASE_URL and then selects OAuth or Vertex authentication, so the gateway endpoint Switchboard writes would be bypassed.`,
             steps: [
               `Unset ${inheritedAuthSelectors.join(' ')} in the shell profile or launcher that starts VS Code, or pin security.auth.selectedType to "gemini-api-key" in the Gemini settings.`,
-              `Switchboard will then write the gateway endpoint (${profile.baseUrl}) to ${resolveGeminiEnvFilePath()} where Gemini actually reads it.`,
+              `Switchboard will then write the gateway endpoint (${geminiBaseUrl}) to ${resolveGeminiEnvFilePath()} where Gemini actually reads it.`,
               'Restart Gemini CLI (or start a new one) after the change so it reloads its configuration.',
               'Re-run the wizard afterwards to confirm the configuration.'
             ],
-            baseUrl: profile.baseUrl,
+            baseUrl: geminiBaseUrl,
             envVarName: 'GOOGLE_GEMINI_BASE_URL',
             limitation: 'inherited-google-auth-selector',
             inheritedAuthSelectors,
@@ -983,11 +1003,11 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
           message: `The environment that launched this session already defines ${inheritedOverrides.join(', ')}. Gemini's dotenv loader leaves inherited variables in place and does not import the file value, so Switchboard's automatic write would have no effect.`,
           steps: [
             `Unset ${inheritedOverrides.join(' ')} in the shell profile or launcher that starts VS Code (or remove them from the session environment), then reapply.`,
-            `Switchboard will then write the gateway endpoint (${profile.baseUrl}) to ${resolveGeminiEnvFilePath()} where Gemini actually reads it.`,
+            `Switchboard will then write the gateway endpoint (${geminiBaseUrl}) to ${resolveGeminiEnvFilePath()} where Gemini actually reads it.`,
             'Restart Gemini CLI (or start a new one) after the change so it reloads its environment.',
             'Re-run the wizard afterwards to confirm the configuration.'
           ],
-          baseUrl: profile.baseUrl,
+          baseUrl: geminiBaseUrl,
           envVarName: 'GOOGLE_GEMINI_BASE_URL',
           limitation: 'inherited-env-overrides-gemini-env-file',
           inheritedOverrides,
@@ -1035,12 +1055,12 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
           message: `Gemini CLI loads ${shadowingEnvFile} instead of the user-level env file (project env files win and are not merged), so Switchboard's automatic write would have no effect.`,
           steps: [
             `Gemini CLI resolves its env file from its launch directory: ${shadowingEnvFile} is found before ${resolveGeminiEnvFilePath()} and dotenv files are not merged.`,
-            `Either add GOOGLE_GEMINI_BASE_URL=${profile.baseUrl} (and GEMINI_API_KEY when the profile has a saved secret) directly to ${shadowingEnvFile}, or remove/rename that file so the user-level env file becomes active.`,
+            `Either add GOOGLE_GEMINI_BASE_URL=${geminiBaseUrl} (and GEMINI_API_KEY when the profile has a saved secret) directly to ${shadowingEnvFile}, or remove/rename that file so the user-level env file becomes active.`,
             'Restart Gemini CLI (or start a new one) after editing so it reloads the env file.',
             'If you launch Gemini from a terminal after cd-ing into a workspace subdirectory, a .env or .gemini/.env in THAT directory (or any directory between it and your home) also shadows the user-level env file — Gemini walks up from its launch directory, and project files win.',
             'Re-run the wizard afterwards to confirm the configuration.'
           ],
-          baseUrl: profile.baseUrl,
+          baseUrl: geminiBaseUrl,
           envVarName: 'GOOGLE_GEMINI_BASE_URL',
           limitation: 'project-env-file-shadows-user-env-file',
           shadowingEnvFile,
@@ -1075,10 +1095,10 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
           steps: [
             'Trust the launch folder for Gemini CLI (answer "Trust" in Gemini\'s folder-trust dialog), or set GEMINI_CLI_TRUST_WORKSPACE=true in the environment that launches Gemini, or add a TRUST_FOLDER rule for the folder in ~/.gemini/trustedFolders.json.',
             'Alternatively set security.folderTrust.enabled to false in the Gemini settings if folder trust is not wanted.',
-            `Then reapply so Switchboard writes GOOGLE_GEMINI_BASE_URL=${profile.baseUrl} and the profile credential to ${resolveGeminiEnvFilePath()}.`,
+            `Then reapply so Switchboard writes GOOGLE_GEMINI_BASE_URL=${geminiBaseUrl} and the profile credential to ${resolveGeminiEnvFilePath()}.`,
             'Restart Gemini CLI (or start a new one) after the change so it reloads its configuration.'
           ],
-          baseUrl: profile.baseUrl,
+          baseUrl: geminiBaseUrl,
           envVarName: 'GOOGLE_GEMINI_BASE_URL',
           limitation: 'gemini-workspace-trust-unverifiable',
           tier: DESCRIPTOR?.tier ?? 'A'
@@ -1090,12 +1110,12 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
     const guidanceData = {
       message: 'Switchboard writes the gateway base URL to the Gemini CLI env file',
       steps: [
-        `Switchboard writes GOOGLE_GEMINI_BASE_URL=${profile.baseUrl} to the Gemini CLI env file (${resolveGeminiEnvFilePath()}).`,
+        `Switchboard writes GOOGLE_GEMINI_BASE_URL=${geminiBaseUrl} to the Gemini CLI env file (${resolveGeminiEnvFilePath()}).`,
         'Switchboard also persists the profile credential as GEMINI_API_KEY in that same env file when the profile has a saved secret.',
         'Restart Gemini CLI (or start a new one) after applying so it loads the env file.',
         'Vertex AI authentication users: GOOGLE_VERTEX_BASE_URL must be set manually (see below) — the automatic write targets Gemini API-key authentication.'
       ],
-      baseUrl: profile.baseUrl,
+      baseUrl: geminiBaseUrl,
       envVarName: 'GOOGLE_GEMINI_BASE_URL',
       limitation: 'restart-required-after-apply',
       tier: DESCRIPTOR?.tier ?? 'A',
@@ -1115,11 +1135,11 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
       description: 'Write GOOGLE_GEMINI_BASE_URL to the Gemini CLI env file',
       assistantKey: 'gemini-cli',
       targetPath: envFilePath,
-      newValue: profile.baseUrl,
+      newValue: geminiBaseUrl,
       data: {
         driver: 'dotenv-var',
         envVarName: 'GOOGLE_GEMINI_BASE_URL',
-        baseUrl: profile.baseUrl
+        baseUrl: geminiBaseUrl
       },
       reversible: true
     });
@@ -1149,7 +1169,7 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
       action: 'verify-endpoint',
       description: 'Verify Gemini CLI configuration',
       assistantKey: 'gemini-cli',
-      data: { baseUrl: profile.baseUrl },
+      data: { baseUrl: geminiBaseUrl },
       reversible: false
     });
 
@@ -1226,7 +1246,7 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
     if (profile) {
       let parsedEndpoint: URL;
       try {
-        parsedEndpoint = new URL(profile.baseUrl);
+        parsedEndpoint = new URL(normalizeGeminiBaseUrl(profile.baseUrl));
       } catch {
         return 'unsupported';
       }

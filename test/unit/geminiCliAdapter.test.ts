@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { GeminiCliAdapter } from '../../src/adapters/geminiCli/adapter';
+import { GeminiCliAdapter, normalizeGeminiBaseUrl } from '../../src/adapters/geminiCli/adapter';
 import { EndpointProfile } from '../../src/core/profiles/profileTypes';
 import * as detectCLIs from '../../src/core/detection/detectCLIs';
 import * as fsSafe from '../../src/util/fsSafe';
@@ -154,13 +154,23 @@ describe('GeminiCliAdapter', () => {
       const configStep = plan.steps.find(s => s.action === 'edit-config-file');
       expect(configStep).toBeDefined();
       expect(configStep?.targetPath).toBe(nodePath.join(os.homedir(), '.gemini', '.env'));
-      expect(configStep?.newValue).toBe(mockProfile.baseUrl);
+      expect(configStep?.newValue).toBe('https://aidome.example.com');
       expect(configStep?.reversible).toBe(true);
       expect(configStep?.data).toMatchObject({
         driver: 'dotenv-var',
         envVarName: 'GOOGLE_GEMINI_BASE_URL',
-        baseUrl: mockProfile.baseUrl
+        baseUrl: 'https://aidome.example.com'
       });
+    });
+
+    it('writes the normalized origin when the profile URL carries a version suffix', async () => {
+      // An OpenAI-style profile URL with /v1 must not leak into
+      // GOOGLE_GEMINI_BASE_URL: the genai SDK appends /v1beta itself
+      // (contentGenerator.ts:349), so /v1 + /v1beta would 404.
+      const plan = await adapter.buildPlan({ ...mockProfile, baseUrl: 'http://localhost:8100/v1' });
+      const configStep = plan.steps.find(s => s.action === 'edit-config-file');
+      expect(configStep?.newValue).toBe('http://localhost:8100');
+      expect(configStep?.data).toMatchObject({ baseUrl: 'http://localhost:8100' });
     });
 
     it('persists the profile credential as GEMINI_API_KEY via write-env-file', async () => {
@@ -206,14 +216,14 @@ describe('GeminiCliAdapter', () => {
 
       const verifyStep = plan.steps.find(s => s.action === 'verify-endpoint');
       expect(verifyStep).toBeDefined();
-      expect(verifyStep?.data.baseUrl).toBe(mockProfile.baseUrl);
+      expect(verifyStep?.data.baseUrl).toBe('https://aidome.example.com');
     });
 
     it('should include base URL in guidance', async () => {
       const plan = await adapter.buildPlan(mockProfile);
 
       const guidedStep = plan.steps[0];
-      expect(guidedStep.data.baseUrl).toBe(mockProfile.baseUrl);
+      expect(guidedStep.data.baseUrl).toBe('https://aidome.example.com');
     });
 
     it('should reject a base URL using a dangerous or unsupported scheme', async () => {
@@ -238,7 +248,7 @@ describe('GeminiCliAdapter', () => {
       expect(plan.steps[0].action).toBe('show-guided-steps');
       expect(plan.steps[0].data).toMatchObject({
         limitation: 'gemini-cli-requires-https-base-url',
-        baseUrl: 'http://gateway.example.com/v1',
+        baseUrl: 'http://gateway.example.com',
         configurationStatus: 'unsupported'
       });
     });
@@ -1244,5 +1254,27 @@ describe('GeminiCliAdapter', () => {
     it('reports the registry Tier A of the automatic env-file writer', () => {
       expect(adapter.getTier()).toBe('A');
     });
+  });
+});
+
+describe('normalizeGeminiBaseUrl', () => {
+  it('strips a trailing /v1 suffix (OpenAI-style gateway URL)', () => {
+    expect(normalizeGeminiBaseUrl('http://localhost:8100/v1')).toBe('http://localhost:8100');
+  });
+
+  it('strips trailing /v1beta and /v1alpha suffixes', () => {
+    expect(normalizeGeminiBaseUrl('https://gw.example.com/v1beta')).toBe('https://gw.example.com');
+    expect(normalizeGeminiBaseUrl('https://gw.example.com/v1alpha')).toBe('https://gw.example.com');
+  });
+
+  it('strips trailing slashes before the version suffix', () => {
+    expect(normalizeGeminiBaseUrl('http://localhost:8100/v1/')).toBe('http://localhost:8100');
+    expect(normalizeGeminiBaseUrl('https://gw.example.com//')).toBe('https://gw.example.com');
+  });
+
+  it('leaves plain origins and paths that are not version segments untouched', () => {
+    expect(normalizeGeminiBaseUrl('http://localhost:8100')).toBe('http://localhost:8100');
+    expect(normalizeGeminiBaseUrl('https://generativelanguage.googleapis.com')).toBe('https://generativelanguage.googleapis.com');
+    expect(normalizeGeminiBaseUrl('https://gw.example.com/api')).toBe('https://gw.example.com/api');
   });
 });
