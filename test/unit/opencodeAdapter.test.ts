@@ -49,8 +49,12 @@ describe('OpenCodeAdapter', () => {
   beforeEach(() => {
     delete process.env.OPENCODE_CONFIG_PATH;
     delete process.env.OPENCODE_CONFIG;
-    delete process.env.OPENCODE_CONFIG_DIR;
     delete process.env.SNAP_USER_COMMON;
+    // Pin the config directory deterministically: getOpenCodeConfigPath()
+    // honors OPENCODE_CONFIG_DIR before any tilde expansion or on-disk
+    // probing, so the expected target path below cannot drift with the
+    // runner's real $HOME (the CI flake that hit /home/runner).
+    process.env.OPENCODE_CONFIG_DIR = '/home/user/.config/opencode';
     adapter = new OpenCodeAdapter();
     mockProfile = {
       id: 'test-profile',
