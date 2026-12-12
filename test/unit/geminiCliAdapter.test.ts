@@ -209,6 +209,47 @@ describe('GeminiCliAdapter', () => {
       expect(secrets.getSecret).toHaveBeenCalledWith(mockProfile.authRef ?? mockProfile.name);
     });
 
+    it('calls profileSecrets.getSecret with its receiver so this-dependent implementations work (regression: detached call crashed reading getSecretKey of undefined)', async () => {
+      vi.mocked(httpRequestModule.httpRequest).mockResolvedValueOnce({
+        body: {
+          models: [{ name: 'models/edenai/azure/gpt-5.2', displayName: 'GPT-5.2' }]
+        }
+      } as never);
+
+      // A stub whose getSecret genuinely depends on `this`. A plain vi.fn()
+      // cannot catch the detached-call bug because it never reads the receiver.
+      class ThisDependentSecrets {
+        getSecretKey(ref: string): string {
+          return `key:${ref}`;
+        }
+        async getSecret(ref: string): Promise<string> {
+          return `token-for-${this.getSecretKey(ref)}`;
+        }
+      }
+      const secrets = new ThisDependentSecrets();
+
+      const thisAdapter = new GeminiCliAdapter({ profileSecrets: secrets as never });
+      const plan = await thisAdapter.buildPlan(mockProfile);
+
+      const catalogStep = plan.steps.find(
+        s => s.description === 'Register gateway models in the Gemini CLI /model dialog'
+      );
+      // With the old detached call (`const getSecret = profileSecrets?.getSecret;
+      // await getSecret(...)`) `this` was undefined inside getSecret and
+      // this.getSecretKey(ref) threw
+      // "Cannot read properties of undefined (reading 'getSecretKey')", the
+      // adapter swallowed it into the bundled-catalog fallback, and this step
+      // never appeared.
+      expect(catalogStep).toBeDefined();
+      expect(catalogStep?.data.patches).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: ['modelConfigs', 'modelDefinitions', 'edenai/azure/gpt-5.2']
+          })
+        ])
+      );
+    });
+
     it('skips the model catalog step when discovery fails or no secret service exists', async () => {
       vi.mocked(httpRequestModule.httpRequest).mockReset();
     vi.mocked(httpRequestModule.httpRequest).mockRejectedValueOnce(new Error('gateway down'));

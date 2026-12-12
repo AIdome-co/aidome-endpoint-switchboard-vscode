@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+- geminiCli adapter: call profileSecrets.getSecret on its receiver so this-dependent secret stores work (detached call crashed gateway model discovery during activateProfile with 'Cannot read properties of undefined (reading getSecretKey)') + regression test with a this-dependent stub
+
 - geminiCli adapter: dynamic gateway model discovery for the /model dialog (probes gateway /v1beta/models with the profile's key; fallback to bundled catalog on any failure)
 - fix(gemini-cli): normalize `GOOGLE_GEMINI_BASE_URL` by stripping version-path suffixes (`/v1`, `/v1beta`, `/v1alpha`, trailing slashes) before writing the env file — Gemini CLI hands the value to the genai SDK which appends `/v1beta/...` itself (upstream `contentGenerator.ts:349`), so an OpenAI-style profile URL like `http://host:8100/v1` previously produced `{base}/v1/v1beta/...` and 404s; the HTTP/localhost eligibility check and endpoint verification now evaluate the normalized origin too. Regression tests cover the suffix cases and the plan-level write.
 - Codex: automatically generate and write a Codex model catalog (`<CODEX_HOME>/aidome-models.json`) as part of the standard assign plan, MERGING Codex's bundled built-in models after the discovered gateway models so the picker keeps both sets (gateway-served slugs win on collision; bundled entries are marked as not gateway-served), binding top-level `model_catalog_json` in `config.toml` (and removing a stale key when no gateway models are discovered), with backup/rollback and idempotent output for both files.
