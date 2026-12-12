@@ -39,9 +39,9 @@ const ADAPTER_REGISTRY: Record<string, (dependencies?: AdapterDependencies) => P
     const { OpenCodeAdapter } = await import('./opencode/adapter');
     return new OpenCodeAdapter(dependencies);
   },
-  'gemini-cli': async () => {
+  'gemini-cli': async (dependencies) => {
     const { GeminiCliAdapter } = await import('./geminiCli/adapter');
-    return new GeminiCliAdapter();
+    return new GeminiCliAdapter(dependencies);
   },
   'codegpt': async () => {
     const { CodeGptAdapter } = await import('./codegpt/adapter');

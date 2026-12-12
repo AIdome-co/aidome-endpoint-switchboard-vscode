@@ -6,6 +6,8 @@ import { EndpointProfile } from '../../core/profiles/profileTypes';
 import { Plan, createPlan, addStep, GuidedStepsData } from '../../core/orchestration/planBuilder';
 import { VerificationResult } from '../AssistantAdapter';
 import { BaseExtensionAdapter } from '../BaseExtensionAdapter';
+import { AdapterDependencies } from '../adapterDependencies';
+import { tryDiscoverGeminiModels } from '../../core/providerConfig/modelDiscovery';
 import { detectCli } from '../../core/detection/detectCLIs';
 import { parse as parseJsonc, ParseError } from 'jsonc-parser';
 import { getProviderConfigDescriptor } from '../../core/providerConfig/descriptors';
@@ -751,6 +753,10 @@ async function discoverConfiguredBaseUrlVariables(): Promise<DiscoveredBaseUrlVa
 export class GeminiCliAdapter extends BaseExtensionAdapter {
   protected readonly extensionId = '';
 
+  constructor(private readonly dependencies: AdapterDependencies = {}) {
+    super();
+  }
+
   async detect(): Promise<boolean> {
     try {
       return await detectCli('gemini');
@@ -1165,6 +1171,48 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
       reversible: true
     });
 
+    // Model catalog visibility: upstream gemini-cli builds the /model dialog
+    // from a bundled catalog unless experimental.dynamicModelConfiguration is
+    // enabled together with modelConfigs.modelDefinitions (upstream
+    // packages/core/src/services/modelConfigService.ts getAvailableModelOptions:
+    // definitions with isVisible=true and a non-'auto' tier appear in the
+    // dialog). When the gateway's /v1beta/models catalog is reachable, write
+    // one definition per discovered model so the dialog lists the gateway
+    // models (parity with the opencode adapter's managed model list). The
+    // user's own model.name selection is never touched. Discovery failures
+    // (offline gateway, no secret service) simply skip the step.
+    const models = await this.discoverGatewayModels(geminiBaseUrl, profile);
+    if (models.length > 0) {
+      plan = addStep(plan, {
+        action: 'edit-config-file',
+        description: 'Register gateway models in the Gemini CLI /model dialog',
+        assistantKey: 'gemini-cli',
+        targetPath: path.join(resolveGeminiDir(), 'settings.json'),
+        data: {
+          driver: 'json-object' as const,
+          format: 'jsonc' as const,
+          patches: [
+            {
+              path: ['experimental', 'dynamicModelConfiguration'],
+              value: true,
+              setWhenMissing: true
+            },
+            ...models.map(model => ({
+              path: ['modelConfigs', 'modelDefinitions', model.id],
+              value: {
+                tier: 'custom',
+                isVisible: true,
+                ...(model.name !== model.id ? { displayName: model.name } : {}),
+                ...(model.capabilities?.length ? { dialogDescription: model.capabilities[0] } : {})
+              }
+            }))
+          ],
+          baseUrl: geminiBaseUrl
+        },
+        reversible: true
+      });
+    }
+
     plan = addStep(plan, {
       action: 'verify-endpoint',
       description: 'Verify Gemini CLI configuration',
@@ -1174,6 +1222,34 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
     });
 
     return plan;
+  }
+
+  /**
+   * Fetches the gateway's /v1beta/models catalog using the profile's saved
+   * secret (in-memory only, never serialized). Empty on any failure so plan
+   * building stays offline-safe.
+   */
+  private async discoverGatewayModels(
+    baseUrl: string,
+    profile: EndpointProfile
+  ): Promise<Array<{ id: string; name: string; capabilities?: string[] }>> {
+    const getSecret = this.dependencies.profileSecrets?.getSecret;
+    if (!getSecret) {
+      return [];
+    }
+    let token: string | undefined;
+    try {
+      token = (await getSecret(profile.authRef ?? profile.name)) ?? undefined;
+    } catch (error) {
+      this.logger.warning('Gemini CLI model discovery could not read the profile secret', error as Error);
+      return [];
+    }
+    const result = await tryDiscoverGeminiModels(baseUrl, token);
+    if (!result.ok) {
+      this.logger.warning(`Gemini CLI model discovery failed: ${result.error ?? 'unknown error'}`);
+      return [];
+    }
+    return result.models;
   }
 
   protected async verifyConfiguration(): Promise<VerificationResult> {
