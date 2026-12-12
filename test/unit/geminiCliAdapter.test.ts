@@ -7,6 +7,7 @@ import { GeminiCliAdapter, normalizeGeminiBaseUrl } from '../../src/adapters/gem
 import { EndpointProfile } from '../../src/core/profiles/profileTypes';
 import * as detectCLIs from '../../src/core/detection/detectCLIs';
 import * as fsSafe from '../../src/util/fsSafe';
+import * as httpRequestModule from '../../src/util/http';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as nodePath from 'node:path';
@@ -23,6 +24,7 @@ vi.mock('vscode', () => ({
 }));
 
 vi.mock('../../src/core/detection/detectCLIs');
+vi.mock('../../src/util/http', () => ({ httpRequest: vi.fn() }));
 vi.mock('../../src/util/log', () => ({
   Logger: {
     getInstance: () => ({
@@ -171,6 +173,57 @@ describe('GeminiCliAdapter', () => {
       const configStep = plan.steps.find(s => s.action === 'edit-config-file');
       expect(configStep?.newValue).toBe('http://localhost:8100');
       expect(configStep?.data).toMatchObject({ baseUrl: 'http://localhost:8100' });
+    });
+
+    it('registers discovered gateway models in the /model dialog when the secret service is available', async () => {
+      vi.mocked(httpRequestModule.httpRequest).mockResolvedValueOnce({
+        body: {
+          models: [
+            { name: 'models/edenai/azure/gpt-5.2', displayName: 'GPT-5.2', description: 'Azure hosted GPT' },
+            { name: 'models/edenai/zai/glm-5.3', displayName: 'GLM-5.3' },
+            { name: '', displayName: 'no id' }
+          ]
+        }
+      } as never);
+      const secrets = { getSecret: vi.fn().mockResolvedValue('token-value') };
+    const withSecrets = new GeminiCliAdapter({ profileSecrets: { getSecret: secrets.getSecret } as never });
+      const plan = await withSecrets.buildPlan(mockProfile);
+
+      const catalogStep = plan.steps.find(
+        s => s.description === 'Register gateway models in the Gemini CLI /model dialog'
+      );
+      expect(catalogStep).toBeDefined();
+      expect(catalogStep?.targetPath).toBe(nodePath.join(os.homedir(), '.gemini', 'settings.json'));
+      expect(catalogStep?.data.driver).toBe('json-object');
+      expect(catalogStep?.data.patches).toEqual(expect.arrayContaining([
+        { path: ['experimental', 'dynamicModelConfiguration'], value: true, setWhenMissing: true },
+        {
+          path: ['modelConfigs', 'modelDefinitions', 'edenai/azure/gpt-5.2'],
+          value: { tier: 'custom', isVisible: true, displayName: 'GPT-5.2', dialogDescription: 'Azure hosted GPT' }
+        },
+        {
+          path: ['modelConfigs', 'modelDefinitions', 'edenai/zai/glm-5.3'],
+          value: { tier: 'custom', isVisible: true, displayName: 'GLM-5.3' }
+        }
+      ]));
+      expect(secrets.getSecret).toHaveBeenCalledWith(mockProfile.authRef ?? mockProfile.name);
+    });
+
+    it('skips the model catalog step when discovery fails or no secret service exists', async () => {
+      vi.mocked(httpRequestModule.httpRequest).mockReset();
+    vi.mocked(httpRequestModule.httpRequest).mockRejectedValueOnce(new Error('gateway down'));
+      const withSecrets = new GeminiCliAdapter({
+        profileSecrets: { getSecret: vi.fn().mockResolvedValue('token-value') } as never
+      });
+      const failingPlan = await withSecrets.buildPlan(mockProfile);
+      expect(failingPlan.steps.some(
+        s => s.description === 'Register gateway models in the Gemini CLI /model dialog'
+      )).toBe(false);
+
+      const noSecretsPlan = await adapter.buildPlan(mockProfile);
+      expect(noSecretsPlan.steps.some(
+        s => s.description === 'Register gateway models in the Gemini CLI /model dialog'
+      )).toBe(false);
     });
 
     it('persists the profile credential as GEMINI_API_KEY via write-env-file', async () => {
