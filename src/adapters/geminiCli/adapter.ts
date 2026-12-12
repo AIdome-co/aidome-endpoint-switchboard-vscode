@@ -1233,13 +1233,13 @@ export class GeminiCliAdapter extends BaseExtensionAdapter {
     baseUrl: string,
     profile: EndpointProfile
   ): Promise<Array<{ id: string; name: string; capabilities?: string[] }>> {
-    const getSecret = this.dependencies.profileSecrets?.getSecret;
-    if (!getSecret) {
+    const profileSecrets = this.dependencies.profileSecrets;
+    if (!profileSecrets?.getSecret) {
       return [];
     }
     let token: string | undefined;
     try {
-      token = (await getSecret(profile.authRef ?? profile.name)) ?? undefined;
+      token = (await profileSecrets.getSecret(profile.authRef ?? profile.name)) ?? undefined;
     } catch (error) {
       this.logger.warning('Gemini CLI model discovery could not read the profile secret', error as Error);
       return [];
