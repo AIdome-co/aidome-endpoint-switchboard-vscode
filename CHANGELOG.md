@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-13
+
 - README: Supported Assistants table columns width-aligned (emoji-aware display widths) so raw-text rendering keeps every cell on one line; verbose cells moved to a footnote, guarded by new width tests.
 - README: Supported Assistants table re-sorted by tier (A → B → C), sub-tier (Partial → Guided → Info), dialect, then name, with ordering enforced by new `test/unit/readme.test.ts` table tests.
 - README: Gemini CLI tier corrected from C — Info to A — Full (auto-writes `~/.gemini/.env` with `GOOGLE_GEMINI_BASE_URL`/`GEMINI_API_KEY` and discovers gateway models) and OpenCode (Tier A, OpenAI Chat) added to the Supported Assistants and TLS tables, matching `assistants.registry.json`.
