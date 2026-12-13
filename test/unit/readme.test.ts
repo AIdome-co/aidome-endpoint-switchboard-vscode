@@ -233,5 +233,49 @@ describe('README.md Marketplace Readiness', () => {
         expect(cmp, `row "${curr.name}" is out of order after "${prev.name}" within ${prev.tier}`).toBeGreaterThanOrEqual(0);
       }
     });
+    /** Display width: emoji/symbol codepoints render 2 columns, variation selectors 0. */
+    function displayWidth(s: string): number {
+      let w = 0;
+      for (const ch of s) {
+        const cp = ch.codePointAt(0)!;
+        if (cp === 0xfe0f) continue;
+        if (cp >= 0x1f000 || (cp >= 0x2190 && cp <= 0x27bf)) w += 2;
+        else w += 1;
+      }
+      return w;
+    }
+
+    function parseSeparatorWidths(content: string, headerIdx: number): number[] {
+      const separator = content.slice(content.indexOf('| Assistant')).split('\n')[1];
+      return separator.trim().replace(/^\||\|$/g, '').split('|').map((col) => col.trim().length);
+    }
+
+    it('should keep every cell within its column width so no line wraps or truncates', () => {
+      const lines = readmeContent.split('\n');
+      const headerIdx = lines.findIndex((l) => l.startsWith('| Assistant'));
+      expect(headerIdx).toBeGreaterThan(-1);
+      const separatorWidths = parseSeparatorWidths(readmeContent, headerIdx);
+      for (const line of lines.slice(headerIdx)) {
+        if (!line.startsWith('|')) break;
+        const cells = line.split('|').map((c) => c.trim()).filter((c) => c.length > 0);
+        for (let i = 0; i < cells.length; i++) {
+          expect(
+            displayWidth(cells[i]),
+            `column ${i + 1} cell "${cells[i]}" exceeds its separator width ${separatorWidths[i]}`
+          ).toBeLessThanOrEqual(separatorWidths[i]);
+        }
+      }
+    });
+
+    it('should render every table line at the same display width (aligned pipes in raw view)', () => {
+      const lines = readmeContent.split('\n');
+      const headerIdx = lines.findIndex((l) => l.startsWith('| Assistant'));
+      const widths = new Set<number>();
+      for (const line of lines.slice(headerIdx)) {
+        if (!line.startsWith('|')) break;
+        widths.add(displayWidth(line));
+      }
+      expect(widths.size, `table lines render at different widths: ${[...widths].join(', ')}`).toBe(1);
+    });
   });
 });

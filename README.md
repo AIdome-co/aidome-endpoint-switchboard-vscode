@@ -59,20 +59,22 @@ The **LLM Endpoint Switchboard** is a **configuration tool** that helps enterpri
 
 ## Supported Assistants
 
-| Assistant | Type | Tier | Auto-Configure? | Dialect |
-|-----------|------|------|-----------------|---------|
-| Cline | VS Code Extension | A — Full | ✅ Yes | OpenAI Chat |
-| Continue.dev | VS Code Extension | A — Full | ✅ Yes | OpenAI Chat |
-| Kilo Code | VS Code Extension | A — Full | ✅ Yes | OpenAI Chat |
-| OpenCode | CLI | A — Full | ✅ Yes | OpenAI Chat |
-| OpenAI Codex CLI | CLI | A — Full | ✅ Yes | OpenAI Responses |
-| Claude Code | CLI + Extension | A — Full | ✅ Yes | Anthropic Messages |
-| Gemini CLI | CLI | A — Full | ✅ Yes | Google Gemini |
-| CodeGPT | VS Code Extension | B — Partial | ⚡ Partial | OpenAI Chat |
-| GitHub Copilot | VS Code Extension | B — Partial | ⚡ Partial | Proxy / OpenAI Chat |
-| AnythingLLM | Desktop App | B — Guided | 📋 Guided | OpenAI Chat |
-| Roo Code | VS Code Extension | C — Guided | ℹ️ Manual in Roo Code | OpenAI Chat / Responses |
-| Tabnine | VS Code Extension | C — Info | ℹ️ Manual (Admin Console → Self-Managed Models) | Proprietary |
+| Assistant        | Type              | Tier        | Auto-Configure? | Dialect                 |
+| ---------------- | ----------------- | ----------- | --------------- | ----------------------- |
+| Cline            | VS Code Extension | A — Full    | ✅ Yes          | OpenAI Chat             |
+| Continue.dev     | VS Code Extension | A — Full    | ✅ Yes          | OpenAI Chat             |
+| Kilo Code        | VS Code Extension | A — Full    | ✅ Yes          | OpenAI Chat             |
+| OpenCode         | CLI               | A — Full    | ✅ Yes          | OpenAI Chat             |
+| OpenAI Codex CLI | CLI               | A — Full    | ✅ Yes          | OpenAI Responses        |
+| Claude Code      | CLI + Extension   | A — Full    | ✅ Yes          | Anthropic Messages      |
+| Gemini CLI       | CLI               | A — Full    | ✅ Yes          | Google Gemini           |
+| CodeGPT          | VS Code Extension | B — Partial | ⚡ Partial      | OpenAI Chat             |
+| GitHub Copilot   | VS Code Extension | B — Partial | ⚡ Partial      | Proxy / OpenAI Chat     |
+| AnythingLLM      | Desktop App       | B — Guided  | 📋 Guided       | OpenAI Chat             |
+| Roo Code         | VS Code Extension | C — Guided  | ℹ️ Manual        | OpenAI Chat / Responses |
+| Tabnine          | VS Code Extension | C — Info    | ℹ️ Manual¹       | Proprietary             |
+
+_¹ Tabnine: manual setup via Admin Console → Self-Managed Models._
 
 _Rows are sorted by tier (A → B → C), then sub-tier by escalating manual effort (⚡ Partial → 📋 Guided → ℹ️ Info), then dialect, then name. This ordering is enforced by `test/unit/readme.test.ts`._
 
