@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+- README: Gemini CLI tier corrected from C — Info to A — Full (auto-writes `~/.gemini/.env` with `GOOGLE_GEMINI_BASE_URL`/`GEMINI_API_KEY` and discovers gateway models) and OpenCode (Tier A, OpenAI Chat) added to the Supported Assistants and TLS tables, matching `assistants.registry.json`.
 - geminiCli adapter: call profileSecrets.getSecret on its receiver so this-dependent secret stores work (detached call crashed gateway model discovery during activateProfile with 'Cannot read properties of undefined (reading getSecretKey)') + regression test with a this-dependent stub
 
 - geminiCli adapter: dynamic gateway model discovery for the /model dialog (probes gateway /v1beta/models with the profile's key; fallback to bundled catalog on any failure)

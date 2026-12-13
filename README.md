@@ -70,7 +70,8 @@ The **LLM Endpoint Switchboard** is a **configuration tool** that helps enterpri
 | AnythingLLM | Desktop App | B — Guided | 📋 Guided | OpenAI Chat |
 | Claude Code | CLI + Extension | A — Full | ✅ Yes | Anthropic Messages |
 | GitHub Copilot | VS Code Extension | B — Partial | ⚡ Partial | Proxy / OpenAI Chat |
-| Gemini CLI | CLI | C — Info | ℹ️ Info Only | Google Gemini |
+| Gemini CLI | CLI | A — Full | ✅ Yes | Google Gemini |
+| OpenCode | CLI | A — Full | ✅ Yes | OpenAI Chat |
 | Tabnine | VS Code Extension | C — Info | ℹ️ Manual (Admin Console → Self-Managed Models) | Proprietary |
 
 Roo Code is a special compatibility case: its final 3.54.0 release was archived on May 15, 2026. Roo stores provider profiles in its own SecretStorage rather than writable VS Code endpoint settings, so the Switchboard detects it and provides guided setup without claiming automatic endpoint switching or verification. The supported Roo paths are its OpenAI Compatible chat-completions provider and its separate OpenAI Responses provider.
@@ -94,7 +95,7 @@ Claude Code gateway routing:
 
 Different AI providers use different API protocols. The Switchboard understands these and maps them correctly:
 
-- **`openai.chat_completions`** — Most common, `/v1/chat/completions` (Continue, Cline, Kilo Code, CodeGPT, AnythingLLM; Roo Code supports this through guided in-extension setup)
+- **`openai.chat_completions`** — Most common, `/v1/chat/completions` (Continue, Cline, Kilo Code, CodeGPT, OpenCode, AnythingLLM; Roo Code supports this through guided in-extension setup)
 - **`openai.responses`** — Newer OpenAI format, `/v1/responses` (OpenAI Codex CLI)
 - **`anthropic.messages`** — Anthropic's `/v1/messages` (Claude Code)
 - **`google.gemini.generate_content`** — Google Gemini (Gemini CLI)
@@ -290,6 +291,7 @@ Each AI assistant handles TLS verification differently. The table below summaris
 | **Env Var** | Codex CLI | `CODEX_CA_CERTIFICATE` / `SSL_CERT_FILE` (custom CA only) |
 | **Env Var** | AnythingLLM | `NODE_TLS_REJECT_UNAUTHORIZED=0` |
 | **VS Code Global** | GitHub Copilot, Cline, Kilo Code, CodeGPT, Tabnine | `"http.proxyStrictSSL": false` in VS Code settings |
+| **Env Var** | OpenCode | `NODE_EXTRA_CA_CERTS` (custom CA only; no disable toggle) |
 | **None** | Roo Code | No provider-endpoint TLS override is exposed; use a trusted system CA and verify manually |
 | **None** | Gemini CLI | No documented TLS control |
 
