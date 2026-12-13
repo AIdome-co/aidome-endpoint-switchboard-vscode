@@ -61,18 +61,20 @@ The **LLM Endpoint Switchboard** is a **configuration tool** that helps enterpri
 
 | Assistant | Type | Tier | Auto-Configure? | Dialect |
 |-----------|------|------|-----------------|---------|
-| Continue.dev | VS Code Extension | A — Full | ✅ Yes | OpenAI Chat |
 | Cline | VS Code Extension | A — Full | ✅ Yes | OpenAI Chat |
-| Roo Code | VS Code Extension | C — Guided | ℹ️ Manual in Roo Code | OpenAI Chat / Responses |
+| Continue.dev | VS Code Extension | A — Full | ✅ Yes | OpenAI Chat |
 | Kilo Code | VS Code Extension | A — Full | ✅ Yes | OpenAI Chat |
-| OpenAI Codex CLI | CLI | A — Full | ✅ Yes | OpenAI Responses |
-| CodeGPT | VS Code Extension | B — Partial | ⚡ Partial | OpenAI Chat |
-| AnythingLLM | Desktop App | B — Guided | 📋 Guided | OpenAI Chat |
-| Claude Code | CLI + Extension | A — Full | ✅ Yes | Anthropic Messages |
-| GitHub Copilot | VS Code Extension | B — Partial | ⚡ Partial | Proxy / OpenAI Chat |
-| Gemini CLI | CLI | A — Full | ✅ Yes | Google Gemini |
 | OpenCode | CLI | A — Full | ✅ Yes | OpenAI Chat |
+| OpenAI Codex CLI | CLI | A — Full | ✅ Yes | OpenAI Responses |
+| Claude Code | CLI + Extension | A — Full | ✅ Yes | Anthropic Messages |
+| Gemini CLI | CLI | A — Full | ✅ Yes | Google Gemini |
+| CodeGPT | VS Code Extension | B — Partial | ⚡ Partial | OpenAI Chat |
+| GitHub Copilot | VS Code Extension | B — Partial | ⚡ Partial | Proxy / OpenAI Chat |
+| AnythingLLM | Desktop App | B — Guided | 📋 Guided | OpenAI Chat |
+| Roo Code | VS Code Extension | C — Guided | ℹ️ Manual in Roo Code | OpenAI Chat / Responses |
 | Tabnine | VS Code Extension | C — Info | ℹ️ Manual (Admin Console → Self-Managed Models) | Proprietary |
+
+_Rows are sorted by tier (A → B → C), then sub-tier by escalating manual effort (⚡ Partial → 📋 Guided → ℹ️ Info), then dialect, then name. This ordering is enforced by `test/unit/readme.test.ts`._
 
 Roo Code is a special compatibility case: its final 3.54.0 release was archived on May 15, 2026. Roo stores provider profiles in its own SecretStorage rather than writable VS Code endpoint settings, so the Switchboard detects it and provides guided setup without claiming automatic endpoint switching or verification. The supported Roo paths are its OpenAI Compatible chat-completions provider and its separate OpenAI Responses provider.
 

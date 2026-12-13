@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+- README: Supported Assistants table re-sorted by tier (A → B → C), sub-tier (Partial → Guided → Info), dialect, then name, with ordering enforced by new `test/unit/readme.test.ts` table tests.
 - README: Gemini CLI tier corrected from C — Info to A — Full (auto-writes `~/.gemini/.env` with `GOOGLE_GEMINI_BASE_URL`/`GEMINI_API_KEY` and discovers gateway models) and OpenCode (Tier A, OpenAI Chat) added to the Supported Assistants and TLS tables, matching `assistants.registry.json`.
 - geminiCli adapter: call profileSecrets.getSecret on its receiver so this-dependent secret stores work (detached call crashed gateway model discovery during activateProfile with 'Cannot read properties of undefined (reading getSecretKey)') + regression test with a this-dependent stub
 

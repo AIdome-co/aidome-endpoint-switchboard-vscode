@@ -136,4 +136,102 @@ describe('README.md Marketplace Readiness', () => {
     // Check for proper list structure
     expect(readmeContent).toMatch(/^[-*]\s/gm);
   });
+
+  describe('Supported Assistants table ordering', () => {
+    interface AssistantRow {
+      name: string;
+      type: string;
+      tier: string;
+      auto: string;
+      dialect: string;
+    }
+
+    /**
+     * Parses the Supported Assistants table. Asserts every row has all five
+     * columns so future edits cannot silently drop or merge cells.
+     */
+    function parseAssistantsTable(content: string): AssistantRow[] {
+      const sectionStart = content.indexOf('## Supported Assistants');
+      expect(sectionStart).toBeGreaterThan(-1);
+      const lines = content.slice(sectionStart).split('\n');
+      const headerIdx = lines.findIndex((l) => l.startsWith('| Assistant'));
+      expect(headerIdx, 'Supported Assistants table header row not found').toBeGreaterThan(-1);
+      const rows: AssistantRow[] = [];
+      for (const line of lines.slice(headerIdx + 1)) {
+        if (!line.startsWith('|')) break;
+        const cells = line.split('|').map((c) => c.trim()).filter((c) => c.length > 0);
+        if (cells[0] === 'Assistant' || /^-+$/.test(cells[0])) continue;
+        expect(cells.length, `row for "${cells[0]}" must have all 5 columns`).toBe(5);
+        rows.push({ name: cells[0], type: cells[1], tier: cells[2], auto: cells[3], dialect: cells[4] });
+      }
+      return rows;
+    }
+
+    function tierRank(tierCell: string): number {
+      const rank: Record<string, number> = { A: 0, B: 1, C: 2 };
+      return rank[tierCell.trim()[0].toUpperCase()] ?? 99;
+    }
+
+    /** Sub-tiers order by escalating manual effort within a tier. */
+    function subTierRank(tierCell: string): number {
+      if (tierCell.includes('Full')) return 0;
+      if (tierCell.includes('Partial')) return 1;
+      if (tierCell.includes('Guided')) return 2;
+      if (tierCell.includes('Info')) return 3;
+      return 99;
+    }
+
+    it('should list every assistant row with all five columns intact', () => {
+      const rows = parseAssistantsTable(readmeContent);
+      expect(rows.length).toBe(12);
+      for (const row of rows) {
+        expect(row.name.length).toBeGreaterThan(0);
+        expect(row.type.length).toBeGreaterThan(0);
+        expect(row.tier.length).toBeGreaterThan(0);
+        expect(row.auto.length).toBeGreaterThan(0);
+        expect(row.dialect.length).toBeGreaterThan(0);
+      }
+    });
+
+    it('should order rows by tier A → B → C', () => {
+      const rows = parseAssistantsTable(readmeContent);
+      const ranks = rows.map((r) => tierRank(r.tier));
+      for (let i = 1; i < ranks.length; i++) {
+        expect(ranks[i], `row "${rows[i].name}" (tier ${rows[i].tier}) must not precede tier-${rows[i - 1].tier} rows`).toBeGreaterThanOrEqual(ranks[i - 1]);
+      }
+    });
+
+    it('should order sub-tiers by escalating manual effort within each tier', () => {
+      const rows = parseAssistantsTable(readmeContent);
+      for (let i = 1; i < rows.length; i++) {
+        if (tierRank(rows[i].tier) !== tierRank(rows[i - 1].tier)) continue;
+        expect(subTierRank(rows[i].tier), `row "${rows[i].name}" (${rows[i].tier}) sub-tier out of order`).toBeGreaterThanOrEqual(subTierRank(rows[i - 1].tier));
+      }
+    });
+
+    /** Dialects follow the canonical order of the README's Dialects section. */
+    function dialectRank(dialectCell: string): number {
+      const rank: Array<[string, number]> = [
+        ['OpenAI Chat', 0],
+        ['OpenAI Responses', 1],
+        ['Anthropic Messages', 2],
+        ['Google Gemini', 3],
+      ];
+      for (const [prefix, r] of rank) {
+        if (dialectCell.startsWith(prefix)) return r;
+      }
+      return 99;
+    }
+
+    it('should sort rows within the same tier and sub-tier by dialect, then name', () => {
+      const rows = parseAssistantsTable(readmeContent);
+      for (let i = 1; i < rows.length; i++) {
+        const prev = rows[i - 1];
+        const curr = rows[i];
+        if (tierRank(curr.tier) !== tierRank(prev.tier) || subTierRank(curr.tier) !== subTierRank(prev.tier)) continue;
+        const cmp = dialectRank(curr.dialect) - dialectRank(prev.dialect) || curr.dialect.localeCompare(prev.dialect) || curr.name.localeCompare(prev.name);
+        expect(cmp, `row "${curr.name}" is out of order after "${prev.name}" within ${prev.tier}`).toBeGreaterThanOrEqual(0);
+      }
+    });
+  });
 });
